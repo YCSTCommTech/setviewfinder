@@ -231,6 +231,12 @@ details ol{margin:6px 0 0;padding-left:18px;line-height:1.5}
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:calc(12px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-bottom,0px))}
 .pm-box{width:min(720px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}
 .pm-box header{display:flex;align-items:center;gap:10px}
+.rig-box{width:min(1000px,100%)}
+.rig-stage{position:relative;aspect-ratio:2/1;width:100%;border-radius:6px;overflow:hidden;background:#1b1c20;touch-action:none}
+.rig-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.rig-stage #rigUI{cursor:crosshair}
+.rig-lab{position:absolute;left:8px;top:6px;font-size:11px;letter-spacing:.12em;color:rgba(255,255,255,.6);pointer-events:none}
+.rig-lab.r{left:calc(50% + 8px)}
 .pm-box header .btn,.pm-box .row .btn.load{flex:none}
 .pm-box h2{margin:0;flex:1;font-size:16px;letter-spacing:.06em;text-transform:uppercase}
 .pm-stage{position:relative;background:#000;border-radius:6px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}
@@ -254,7 +260,7 @@ details ol{margin:6px 0 0;padding-left:18px;line-height:1.5}
   <header class="top">
     <div class="brand">
       <h1>Set Viewfinder</h1>
-      <span class="credit"><span class="ver">v0.9</span>Based on <b>Backlot Stage</b> by David Gran · this version adds features by Mr. P</span>
+      <span class="credit"><span class="ver">v1.0</span>Based on <b>Backlot Stage</b> by David Gran · this version adds features by Mr. P</span>
     </div>
     <span class="set" id="setName">Set: <b>Sample diner</b></span>
     <label class="btn load" for="file" title="Open a Blender set (.glb) or a saved project (.json)">Open</label>
@@ -458,10 +464,10 @@ details ol{margin:6px 0 0;padding-left:18px;line-height:1.5}
 
     <div class="pane" id="p-subj" role="tabpanel" hidden>
       <div class="cast" id="castBox">
-        <span class="lbl">Cast: poseable mannequins</span>
+        <span class="lbl">Cast and props</span>
         <div class="row">
           <button class="btn" id="mqAdd">Add mannequin</button>
-          <label class="btn" for="charFile" title="A rigged character exported from Blender as .glb">Add character</label>
+          <label class="btn" for="charFile" title="Any .glb: a rigged character poses, anything else goes in as a prop">Add model</label>
           <input class="sr" type="file" id="charFile" accept=".glb,model/gltf-binary">
           <select id="mqSel" aria-label="Choose mannequin"></select>
           <input type="text" id="mqName" aria-label="Mannequin name" placeholder="Name">
@@ -469,11 +475,14 @@ details ol{margin:6px 0 0;padding-left:18px;line-height:1.5}
         <div class="row">
           <button class="btn load" id="mqPose">Pose from photo</button>
           <button class="btn" id="mqMove">Move</button>
+          <button class="btn" id="mqRig" hidden>Rig this model</button>
           <button class="btn" id="mqStand">Stand</button>
           <button class="btn" id="mqDel">Remove</button>
         </div>
         <label class="slider" for="mqTurn"><span>Facing</span><input id="mqTurn" type="range" min="-180" max="180" step="1" value="0"><output id="mqTurnV">0°</output></label>
-        <p class="hint">Each captured frame remembers every mannequin's pose and spot, so going back to a frame puts the cast back too. Characters from Blender need the template's bone names.</p>
+        <label class="slider" for="mqScale" id="mqScaleRow" hidden><span>Size</span><input id="mqScale" type="range" min="-2" max="2" step="0.01" value="0"><output id="mqScaleV">100%</output></label>
+        <p class="hint" id="mqKind"></p>
+        <p class="hint">Each captured frame remembers every mannequin's pose and spot, so going back to a frame puts the cast back too. Rigged .glb characters (template or Mixamo bone names) pose straight away; anything else comes in as a prop, and a person-shaped prop can be rigged here.</p>
       </div>
       <div class="subs" id="subs"></div>
       <div class="row">
@@ -505,6 +514,26 @@ details ol{margin:6px 0 0;padding-left:18px;line-height:1.5}
     <div class="strip" id="strip"></div>
   </footer>
 </div>
+
+<section class="pm" id="rig" hidden aria-label="Rig this model">
+  <div class="pm-box rig-box">
+    <header><h2 id="rigTitle">Rig this model</h2><button class="btn" id="rigClose">Close</button></header>
+    <p class="hint" id="rigMsg"></p>
+    <div class="rig-stage"><canvas id="rigGL"></canvas><canvas id="rigUI"></canvas><span class="rig-lab">FRONT</span><span class="rig-lab r">SIDE · the face should point right</span></div>
+    <div class="subs" id="rigJoints"></div>
+    <div class="row">
+      <button class="btn" id="rigTurnL" title="Use these if the model isn't facing you in the front view">⟲ Turn 90°</button>
+      <button class="btn" id="rigTurn" title="Use these if the model isn't facing you in the front view">Turn 90° ⟳</button>
+      <label class="tog" for="rigMirror"><input type="checkbox" id="rigMirror" checked> Mirror left to right</label>
+      <button class="btn" id="rigReset">Reset guesses</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="rigTestUp">Test: arms up</button><button class="btn" id="rigTestSit">Test: sit</button><button class="btn" id="rigBack" hidden>Back to joints</button>
+      <button class="btn load" id="rigUse">Use this rig</button>
+    </div>
+    <p class="hint">Works best on a person standing in a T-pose or A-pose. The skin follows the nearest bone, which is fine for blocking; deep bends can stretch at the armpits and hips.</p>
+  </div>
+</section>
 
 <section class="pm" id="pm" hidden aria-label="Pose from photo">
   <div class="pm-box">
@@ -1968,7 +1997,8 @@ function captureRest(mq) {
   const dir = (a, b) => rootP(mq, J[b]).sub(rootP(mq, J[a])).normalize();
   ['L', 'R'].forEach(sd => {
     mq.restDir['upperArm' + sd] = dir('upperArm' + sd, 'foreArm' + sd);
-    mq.restDir['foreArm' + sd] = mq.restDir['upperArm' + sd].clone();          // forearm continues the upper arm at rest
+    const hand = J['foreArm' + sd].children.find(c => c.isBone);
+    mq.restDir['foreArm' + sd] = hand ? rootP(mq, hand).sub(rootP(mq, J['foreArm' + sd])).normalize() : mq.restDir['upperArm' + sd].clone();   // else continue the upper arm
     mq.restDir['thigh' + sd] = dir('thigh' + sd, 'shin' + sd);
     mq.restDir['shin' + sd] = J['foot' + sd] ? dir('shin' + sd, 'foot' + sd) : mq.restDir['thigh' + sd].clone();
     const ft = J['foot' + sd], toe = ft && ft.children.find(c => c.isBone);
@@ -1990,22 +2020,23 @@ function addMannequin(pos, yaw, opts = {}) {
   if (opts.model) {
     root = new THREE.Group(); lift = new THREE.Group(); root.add(lift); lift.add(opts.model);
     opts.model.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
-    J = rigFromModel(opts.model).J; skinned = true;
+    if (!opts.prop) { J = rigFromModel(opts.model).J; skinned = true; }
   } else ({ root, lift, J } = makeMannequin(color));
+  if (opts.scale) root.scale.setScalar(opts.scale);
   const id = opts.id || 'mq' + Date.now().toString(36) + (castCounter++);
   const name = opts.name || `Actor ${String.fromCharCode(65 + (cast.length % 26))}`;
   root.name = name; root.position.copy(pos); root.rotation.y = yaw;
   castRoot.add(root);
-  const mq = { id, name, color, root, lift, J, skinned, charId: opts.charId || null };
-  captureRest(mq);
+  const mq = { id, name, color, root, lift, J, skinned, prop: !!opts.prop, charId: opts.charId || null };
+  if (!mq.prop) captureRest(mq);
   cast.push(mq);
-  subjects.push({ name, obj: root, mq });
+  subjects.push(mq.prop ? { name, obj: root, prop: mq } : { name, obj: root, mq });
   castSel = mq; renderCast(); renderSubs();
   return mq;
 }
 function removeMannequin(mq) {
   castRoot.remove(mq.root); disposeTree(mq.root);
-  cast = cast.filter(c => c !== mq); subjects = subjects.filter(s => s.mq !== mq);
+  cast = cast.filter(c => c !== mq); subjects = subjects.filter(s => s.mq !== mq && s.prop !== mq);
   if (castSel === mq) castSel = cast[0] || null;
   renderCast(); renderSubs();
 }
@@ -2015,10 +2046,15 @@ function clearCast() {
 }
 function renderCast() {
   const sel = $('mqSel'); sel.textContent = '';
-  if (!cast.length) { const o = document.createElement('option'); o.textContent = 'No mannequins yet'; sel.append(o); }
+  if (!cast.length) { const o = document.createElement('option'); o.textContent = 'No cast or props yet'; sel.append(o); }
   cast.forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; o.selected = c === castSel; sel.append(o); });
   const on = !!castSel;
   ['mqSel', 'mqName', 'mqPose', 'mqMove', 'mqStand', 'mqDel', 'mqTurn'].forEach(id => $(id).disabled = !on);
+  const prop = on && castSel.prop, model = on && !!castSel.charId;
+  $('mqPose').disabled = !on || prop; $('mqStand').disabled = !on || prop;
+  $('mqRig').hidden = !prop; $('mqScaleRow').hidden = !model;
+  if (model) { const sc = castSel.root.scale.x; $('mqScale').value = Math.log2(sc); $('mqScaleV').textContent = Math.round(sc * 100) + '%'; }
+  $('mqKind').textContent = !on ? '' : prop ? "Prop: placed in the set but not poseable. If it's a person, use Rig this model to add bones." : castSel.charId ? 'Rigged character: Pose from photo works on it.' : 'Built-in mannequin.';
   $('mqName').value = on ? castSel.name : '';
   const deg = on ? Math.round(THREE.MathUtils.radToDeg(castSel.root.rotation.y)) : 0;
   $('mqTurn').value = ((deg + 540) % 360) - 180; $('mqTurnV').textContent = $('mqTurn').value + '°';
@@ -2027,38 +2063,41 @@ $('mqSel').onchange = e => { castSel = cast.find(c => c.id === e.target.value) |
 $('mqName').oninput = e => {
   if (!castSel) return;
   castSel.name = e.target.value || castSel.name; castSel.root.name = castSel.name;
-  const s = subjects.find(x => x.mq === castSel); if (s) s.name = castSel.name;
+  const s = subjects.find(x => x.mq === castSel || x.prop === castSel); if (s) s.name = castSel.name;
   [...$('mqSel').options].forEach(o => { if (o.value === castSel.id) o.textContent = castSel.name; });
   renderSubs(); markDirty(true);
 };
 $('mqTurn').oninput = e => { if (!castSel) return; castSel.root.rotation.y = THREE.MathUtils.degToRad(+e.target.value); $('mqTurnV').textContent = e.target.value + '°'; markDirty(true); };
-$('mqStand').onclick = () => { if (castSel) { standPose(castSel); markDirty(true); } };
+$('mqStand').onclick = () => { if (castSel && !castSel.prop) { standPose(castSel); markDirty(true); } };
+$('mqScale').oninput = e => { if (!castSel) return; const sc = Math.pow(2, +e.target.value); castSel.root.scale.setScalar(sc); $('mqScaleV').textContent = Math.round(sc * 100) + '%'; buildFootprints(); markDirty(true); };
 $('mqDel').onclick = () => { if (castSel) { removeMannequin(castSel); markDirty(true); } };
 
 // --- rigged characters from Blender (.glb) ---
 let chars = {};          // id -> { name, buf }
 function parseGlb(buf) { return new Promise((res, rej) => new THREE.GLTFLoader().parse(buf.slice(0), '', g => res(g.scene), rej)); }
-async function registerCharacter(buf, name, id) {
+async function registerCharacter(buf, name, id, meta = {}) {
   const model = await parseGlb(buf);
   const { missing } = rigFromModel(model);
-  if (missing.length) throw new Error('missing bones: ' + missing.join(', '));
-  id = id || 'ch' + Date.now().toString(36);
-  chars[id] = { name, buf };
+  id = id || 'ch' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const box = new THREE.Box3().setFromObject(model), h = box.isEmpty() ? 1 : box.max.y - box.min.y;
+  chars[id] = { name, buf, rigged: !missing.length, turn: meta.turn || 0, rig: meta.rig || null, autoScale: h > 40 ? 0.01 : 1 };   // >40 units tall: probably centimetres
   return id;
 }
+const poseable = ch => ch.rigged || !!ch.rig;
 async function addCharacter(id, pos, yaw, opts = {}) {
-  const model = await parseGlb(chars[id].buf);
-  return addMannequin(pos, yaw, { ...opts, model, charId: id, name: opts.name || chars[id].name });
+  const ch = chars[id], model = await instantiateModel(id);
+  return addMannequin(pos, yaw, { scale: ch.autoScale, ...opts, model, charId: id, name: opts.name || ch.name, prop: !poseable(ch) });
 }
 $('charFile').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  if (!/\.glb$/i.test(f.name)) { note('Export the character from Blender as a .glb file.', 4000); return; }
+  if (!/\.glb$/i.test(f.name)) { note('Export the model from Blender as a .glb file (glTF Binary).', 4000); return; }
   try {
     const id = await registerCharacter(await f.arrayBuffer(), f.name.replace(/\.glb$/i, ''));
     pendingChar = id; startPlacing(null);
+    if (!poseable(chars[id])) note(`No skeleton found, so ${chars[id].name} goes in as a prop. Tap the floor to place it.`, 5000);
   } catch (err) {
     const m = String(err && err.message || err);
-    note(m.startsWith('missing bones') ? `That character's skeleton is ${m}. Use the Set Viewfinder template bone names.` : "Couldn't read that character file.", 7000);
+    note(/draco/i.test(m) ? 'This file uses Draco compression. Re-export from Blender with Compression turned off.' : "Couldn't read that .glb file.", 7000);
   }
 };
 
@@ -2067,7 +2106,7 @@ function startPlacing(target) {
   placing = true; placeTarget = target; picking = false; $('pick').setAttribute('aria-pressed', 'false');
   stage.classList.add('picking');
   const who = target ? target.name : pendingChar ? chars[pendingChar].name : 'the mannequin';
-  note(`Tap the floor where ${who} should stand.`);
+  note(`Tap the floor where ${who} should go.`);
 }
 $('mqAdd').onclick = () => { pendingChar = null; startPlacing(null); };
 $('mqMove').onclick = () => { if (castSel) { pendingChar = null; startPlacing(castSel); } };
@@ -2109,6 +2148,7 @@ function turnBetween(a, b) {
   return new THREE.Quaternion().setFromUnitVectors(a, b);
 }
 function standPose(mq) {
+  if (mq.prop) return;
   JOINTS.forEach(n => { if (mq.J[n] && mq.rest[n]) mq.J[n].quaternion.copy(mq.rest[n]); });
   mq.lift.position.y = 0;
 }
@@ -2159,19 +2199,19 @@ function plantFeet(mq) {
   if (mq.skinned) mq.lift.position.y = mq.restMin - lowestJoint(mq);
   else { const b = new THREE.Box3().setFromObject(mq.root); mq.lift.position.y = mq.root.position.y - b.min.y; }
 }
-function getPose(mq) { const q = {}; JOINTS.forEach(n => { if (mq.J[n]) q[n] = mq.J[n].quaternion.toArray().map(v => +v.toFixed(5)); }); return { q, ly: +mq.lift.position.y.toFixed(4) }; }
+function getPose(mq) { if (mq.prop) return null; const q = {}; JOINTS.forEach(n => { if (mq.J[n]) q[n] = mq.J[n].quaternion.toArray().map(v => +v.toFixed(5)); }); return { q, ly: +mq.lift.position.y.toFixed(4) }; }
 function setPose(mq, pose) {
-  if (!pose || !pose.q) return;
+  if (mq.prop || !pose || !pose.q) return;
   JOINTS.forEach(n => { if (pose.q[n] && mq.J[n]) mq.J[n].quaternion.fromArray(pose.q[n]); });
   if (typeof pose.ly === 'number') mq.lift.position.y = pose.ly;
   else if (typeof pose.hy === 'number' && !mq.skinned) mq.lift.position.y = pose.hy - REST_HIP_Y;   // projects saved by the first prototype
 }
-function castState(mq) { const p = mq.root.position; return { id: mq.id, x: p.x, y: p.y, z: p.z, yaw: mq.root.rotation.y, pose: getPose(mq) }; }
+function castState(mq) { const p = mq.root.position; return { id: mq.id, x: p.x, y: p.y, z: p.z, yaw: mq.root.rotation.y, s: mq.root.scale.x, pose: getPose(mq) }; }
 function restoreCast(states) {
   if (!Array.isArray(states)) return;
   states.forEach(st => {
     const mq = cast.find(c => c.id === st.id); if (!mq) return;
-    mq.root.position.set(st.x, st.y, st.z); mq.root.rotation.y = st.yaw || 0; setPose(mq, st.pose);
+    mq.root.position.set(st.x, st.y, st.z); mq.root.rotation.y = st.yaw || 0; if (st.s) mq.root.scale.setScalar(st.s); setPose(mq, st.pose);
   });
   renderCast();
 }
@@ -2198,7 +2238,7 @@ function getLandmarker() {
 }
 const pmMsg = t => { $('pmMsg').textContent = t || ''; };
 function openPose() {
-  if (!castSel) return;
+  if (!castSel || castSel.prop) return;
   $('pmTitle').textContent = `Pose ${castSel.name} from a photo`;
   $('pm').hidden = false; lastLms = null; $('pmApply').disabled = true;
   const c = $('pmCanvas'), x = c.getContext('2d'); c.width = 640; c.height = 480; x.fillStyle = '#000'; x.fillRect(0, 0, 640, 480);
@@ -2255,7 +2295,296 @@ $('pmApply').onclick = () => {
   else pmMsg("Couldn't see the shoulders and hips clearly. Try another photo.");
 };
 renderCast();
-window.VF = { applyLightPreset, applyLook, setView, setFormat, grade, rigLights, registerCharacter, addCharacter, standPose, renderView, get focus() { return focusDist; }, setManualFocus, set fstop(v) { fstop = v; syncStops(); }, addMannequin, applyLandmarks, getPose, setPose, castState, get cast() { return cast; }, rig, cam, frameShot, subjectInfo, get subjects() { return subjects; } };
+window.VF = { openRig, buildRig, wrapModel, guessJoints, get chars() { return chars; }, get rigUI() { return rigUI; }, applyLightPreset, applyLook, setView, setFormat, grade, rigLights, registerCharacter, addCharacter, standPose, renderView, get focus() { return focusDist; }, setManualFocus, set fstop(v) { fstop = v; syncStops(); }, addMannequin, applyLandmarks, getPose, setPose, castState, get cast() { return cast; }, rig, cam, frameShot, subjectInfo, get subjects() { return subjects; } };
+
+// ---------- Rig this model: click the joints, build a skeleton, skin the mesh ----------
+const RIG_JOINTS = ['chin', 'shoulderL', 'elbowL', 'wristL', 'hipL', 'kneeL', 'ankleL', 'shoulderR', 'elbowR', 'wristR', 'hipR', 'kneeR', 'ankleR'];
+const RIG_LABEL = { chin: 'Chin', shoulderL: 'Left shoulder', elbowL: 'Left elbow', wristL: 'Left wrist', hipL: 'Left hip', kneeL: 'Left knee', ankleL: 'Left ankle',
+                    shoulderR: 'Right shoulder', elbowR: 'Right elbow', wristR: 'Right wrist', hipR: 'Right hip', kneeR: 'Right knee', ankleR: 'Right ankle' };
+const partner = k => k.endsWith('L') ? k.slice(0, -1) + 'R' : k.endsWith('R') ? k.slice(0, -1) + 'L' : null;
+// Centre a model on the floor, facing +Z after an optional turn, inside a wrapper group (the space joints are stored in)
+function wrapModel(model, turnDeg) {
+  const wrapper = new THREE.Group(); wrapper.name = 'Model';
+  model.rotation.y = THREE.MathUtils.degToRad(turnDeg || 0); model.position.set(0, 0, 0);
+  wrapper.add(model); wrapper.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(model);
+  if (!b.isEmpty()) model.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+  wrapper.updateMatrixWorld(true);
+  return wrapper;
+}
+function guessJoints(wrapper) {
+  const b = new THREE.Box3().setFromObject(wrapper), H = Math.max(0.1, b.max.y - b.min.y), W = b.max.x - b.min.x;
+  const J = {}, set = (k, x, y, z = 0) => { J[k] = [x, y, z]; };
+  set('chin', 0, 0.87 * H);
+  set('shoulderL', 0.12 * H, 0.81 * H);
+  if (W > 0.65 * H) { set('elbowL', 0.12 * H + (W / 2 - 0.12 * H) * 0.45, 0.81 * H); set('wristL', W / 2 - 0.07 * H, 0.81 * H); }   // T-pose
+  else { set('elbowL', Math.min(W / 2 - 0.03 * H, 0.16 * H), 0.63 * H); set('wristL', Math.min(W / 2 - 0.02 * H, 0.18 * H), 0.47 * H); }
+  set('hipL', 0.055 * H, 0.52 * H); set('kneeL', 0.06 * H, 0.28 * H); set('ankleL', 0.06 * H, 0.045 * H);
+  ['shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'].forEach(n => { const v = J[n + 'L']; set(n + 'R', -v[0], v[1], v[2]); });
+  return { joints: J, height: H };
+}
+function segDist(p, a, b) {
+  const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / Math.max(ab.lengthSq(), 1e-9), 0, 1);
+  return p.distanceTo(a.clone().addScaledVector(ab, t));
+}
+function buildRig(wrapper, rig) {
+  const P = k => new THREE.Vector3().fromArray(rig.joints[k]), H = rig.height;
+  const shM = P('shoulderL').add(P('shoulderR')).multiplyScalar(0.5), hipM = P('hipL').add(P('hipR')).multiplyScalar(0.5), chin = P('chin');
+  const heads = { hips: hipM, chest: hipM.clone().lerp(shM, 0.3), neck: shM.clone().lerp(chin, 0.3), head: shM.clone().lerp(chin, 0.85) };
+  const parent = { chest: 'hips', neck: 'chest', head: 'neck' };
+  ['L', 'R'].forEach(s => {
+    const ank = P('ankle' + s);
+    Object.assign(heads, { ['upperArm' + s]: P('shoulder' + s), ['foreArm' + s]: P('elbow' + s), ['hand' + s]: P('wrist' + s),
+      ['thigh' + s]: P('hip' + s), ['shin' + s]: P('knee' + s), ['foot' + s]: ank, ['toe' + s]: ank.clone().add(new THREE.Vector3(0, -ank.y * 0.6, 0.09 * H)) });
+    Object.assign(parent, { ['upperArm' + s]: 'chest', ['foreArm' + s]: 'upperArm' + s, ['hand' + s]: 'foreArm' + s,
+      ['thigh' + s]: 'hips', ['shin' + s]: 'thigh' + s, ['foot' + s]: 'shin' + s, ['toe' + s]: 'foot' + s });
+  });
+  const bones = {}, list = [];
+  Object.keys(heads).forEach(k => { const bn = new THREE.Bone(); bn.name = k; bones[k] = bn; list.push(bn); });
+  Object.keys(heads).forEach(k => {
+    const bn = bones[k];
+    if (parent[k]) { bones[parent[k]].add(bn); bn.position.copy(heads[k]).sub(heads[parent[k]]); }
+    else { wrapper.add(bn); bn.position.copy(heads[k]); }
+  });
+  wrapper.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(list);
+  // Bone segments the skin follows (wrapper space)
+  const segs = [['hips', hipM, heads.chest], ['chest', heads.chest, heads.neck], ['neck', heads.neck, heads.head], ['head', heads.head, heads.head.clone().setY(Math.max(H, heads.head.y + 0.1))]];
+  ['L', 'R'].forEach(s => {
+    const w = P('wrist' + s), e = P('elbow' + s);
+    segs.push(['upperArm' + s, P('shoulder' + s), e], ['foreArm' + s, e, w.clone().add(w.clone().sub(e).multiplyScalar(0.45))],
+              ['thigh' + s, P('hip' + s), P('knee' + s)], ['shin' + s, P('knee' + s), P('ankle' + s)], ['foot' + s, P('ankle' + s), heads['toe' + s]]);
+  });
+  const segIdx = segs.map(s => list.indexOf(bones[s[0]]));
+  const cx = hipM.x, tol = 0.02 * H, legTop = hipM.y + 0.06 * H;
+  const shHalf = Math.abs(P('shoulderL').x - P('shoulderR').x) / 2, torsoBottom = hipM.y - 0.05 * H;
+  const allowed = (name, v, nrm) => {
+    if (name.endsWith('L') && v.x < cx - tol) return false;
+    if (name.endsWith('R') && v.x > cx + tol) return false;
+    if (/thigh|shin|foot/.test(name) && v.y > legTop) return false;
+    if (/Arm/.test(name)) {
+      // beside the torso, only the arm itself follows the arm: outside the shoulder line, or a surface facing in toward the body
+      const dx = v.x - cx, outside = Math.abs(dx) > 0.85 * shHalf, facesIn = nrm && nrm.x * Math.sign(dx) < -0.25;
+      if (!outside && !facesIn) return false;
+    }
+    return true;
+  };
+  const meshes = []; wrapper.traverse(o => { if (o.isMesh && !o.isSkinnedMesh) meshes.push(o); });
+  const inv = new THREE.Matrix4().copy(wrapper.matrixWorld).invert(), v = new THREE.Vector3();
+  const made = [];
+  meshes.forEach(mesh => {
+    const geo = mesh.geometry.clone(), pos = geo.attributes.position, n = pos.count;
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    const nor = geo.attributes.normal, nrm = new THREE.Vector3();
+    const M = inv.clone().multiply(mesh.matrixWorld), NM = new THREE.Matrix3().getNormalMatrix(M);
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), w = new Array(segs.length);
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(M); nrm.fromBufferAttribute(nor, i).applyMatrix3(NM).normalize();
+      for (let j = 0; j < segs.length; j++) w[j] = allowed(segs[j][0], v, nrm) ? 1 / Math.pow(segDist(v, segs[j][1], segs[j][2]) + 0.01 * H, 4) : 0;
+      const top = w.map((x, j) => [x, j]).sort((a, b) => b[0] - a[0]).slice(0, 4);
+      const tot = top.reduce((s, t) => s + t[0], 0) || 1;
+      top.forEach((t, k) => { si[i * 4 + k] = segIdx[t[1]]; sw[i * 4 + k] = tot ? t[0] / tot : (k ? 0 : 1); });
+    }
+    // Small separate pieces (a hand, a button, glasses, a hat) move as one with the bone that owns most of them
+    const parentOf = new Int32Array(n).map((_, i) => i), find = i => { while (parentOf[i] !== i) i = parentOf[i] = parentOf[parentOf[i]]; return i; };
+    const join = (a, b) => { a = find(a); b = find(b); if (a !== b) parentOf[a] = b; };
+    const idx = geo.index ? geo.index.array : null, tris = idx ? idx.length : n;
+    for (let t = 0; t + 2 < tris; t += 3) { const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2; join(a, b); join(b, c); }
+    const seen = new Map();
+    for (let i = 0; i < n; i++) { const key = `${pos.getX(i).toFixed(5)},${pos.getY(i).toFixed(5)},${pos.getZ(i).toFixed(5)}`; if (seen.has(key)) join(i, seen.get(key)); else seen.set(key, i); }
+    const comps = new Map();
+    for (let i = 0; i < n; i++) {
+      const r = find(i); let c = comps.get(r); if (!c) comps.set(r, c = { verts: [], box: new THREE.Box3(), score: {} });
+      v.fromBufferAttribute(pos, i).applyMatrix4(M); c.verts.push(i); c.box.expandByPoint(v);
+      for (let k = 0; k < 4; k++) c.score[si[i * 4 + k]] = (c.score[si[i * 4 + k]] || 0) + sw[i * 4 + k];
+    }
+    comps.forEach(c => {
+      const sz = c.box.getSize(new THREE.Vector3());
+      if (Math.max(sz.x, sz.y, sz.z) > 0.3 * H) return;          // big pieces (a whole body) keep smooth per-vertex weights
+      const bone = +Object.entries(c.score).sort((a, b) => b[1] - a[1])[0][0];
+      c.verts.forEach(i => { si.set([bone, 0, 0, 0], i * 4); sw.set([1, 0, 0, 0], i * 4); });
+    });
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach(m => { m.skinning = true; m.needsUpdate = true; });   // three r128 needs this to bend the mesh
+    const sm = new THREE.SkinnedMesh(geo, mesh.material);
+    sm.name = mesh.name; sm.position.copy(mesh.position); sm.quaternion.copy(mesh.quaternion); sm.scale.copy(mesh.scale);
+    sm.castShadow = sm.receiveShadow = true; sm.frustumCulled = false;
+    const par = mesh.parent; par.add(sm); par.remove(mesh); made.push(sm);
+  });
+  wrapper.updateMatrixWorld(true);
+  made.forEach(sm => sm.bind(skeleton, sm.matrixWorld));
+  return bones;
+}
+async function instantiateModel(id) {
+  const ch = chars[id], model = await parseGlb(ch.buf);
+  const wrapper = wrapModel(model, ch.turn || 0);
+  if (ch.rig) buildRig(wrapper, ch.rig);
+  return wrapper;
+}
+// sample poses (MediaPipe-style world landmarks) to test a rig
+function samplePose(kind) {
+  const L = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 })), s = (i, x, y, z = 0) => { L[i] = { x, y, z, visibility: 1 }; };
+  s(0, 0, -0.62, -0.1); s(7, 0.07, -0.62); s(8, -0.07, -0.62); s(11, 0.18, -0.48); s(12, -0.18, -0.48); s(23, 0.1, 0); s(24, -0.1, 0);
+  s(25, 0.1, 0.43); s(26, -0.1, 0.43); s(27, 0.1, 0.84); s(28, -0.1, 0.84); s(31, 0.1, 0.88, -0.15); s(32, -0.1, 0.88, -0.15);
+  s(13, 0.2, -0.2); s(14, -0.2, -0.2); s(15, 0.22, 0.05); s(16, -0.22, 0.05);
+  if (kind === 'up') { s(13, 0.3, -0.75); s(15, 0.34, -1.0); s(14, -0.3, -0.75); s(16, -0.34, -1.0); }
+  if (kind === 'sit') { s(25, 0.1, 0, -0.43); s(26, -0.1, 0, -0.43); s(27, 0.1, 0.41, -0.43); s(28, -0.1, 0.41, -0.43); s(31, 0.1, 0.45, -0.58); s(32, -0.1, 0.45, -0.58);
+    s(13, 0.22, -0.2, -0.15); s(15, 0.2, -0.05, -0.38); s(14, -0.22, -0.2, -0.15); s(16, -0.2, -0.05, -0.38); }
+  return L;
+}
+
+let rigUI = null;      // modal state
+function rigOrder() { return $('rigMirror').checked ? RIG_JOINTS.slice(0, 7) : RIG_JOINTS; }
+async function openRig(mq) {
+  const ch = chars[mq.charId]; if (!ch) return;
+  $('rig').hidden = false; $('rigTitle').textContent = `Rig ${mq.name}`;
+  if (!rigUI) {
+    const gl = new THREE.WebGLRenderer({ canvas: $('rigGL'), antialias: true });
+    gl.outputEncoding = THREE.sRGBEncoding; gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const sc = new THREE.Scene(); sc.background = new THREE.Color(0x1b1c20);
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x404048, 1.1)); const dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(2, 4, 5); sc.add(dl);
+    rigUI = { gl, sc, front: new THREE.OrthographicCamera(), side: new THREE.OrthographicCamera() };
+    new ResizeObserver(() => { if (!$('rig').hidden) drawRig(); }).observe($('rigGL'));
+    bindRigPointer();
+  }
+  Object.assign(rigUI, { mq, id: mq.charId, turn: ch.turn || 0, sel: 0, testing: false, holder: null });
+  $('rigBack').hidden = true; rigMsg('Loading…');
+  await showRigModel(ch.rig ? null : 'guess');
+  if (ch.rig) rigUI.joints = JSON.parse(JSON.stringify(ch.rig.joints)), rigUI.height = ch.rig.height;
+  renderRigChips(); drawRig(); rigPrompt();
+}
+async function showRigModel(guess) {
+  const ch = chars[rigUI.id];
+  if (rigUI.holder) { rigUI.sc.remove(rigUI.holder); disposeTree(rigUI.holder); }
+  const wrapper = wrapModel(await parseGlb(ch.buf), rigUI.turn);
+  rigUI.holder = wrapper; rigUI.sc.add(wrapper);
+  if (guess) { const g = guessJoints(wrapper); rigUI.joints = g.joints; rigUI.height = g.height; }
+  const b = new THREE.Box3().setFromObject(wrapper); rigUI.box = b;
+}
+function rigMsg(t) { $('rigMsg').textContent = t; }
+function rigPrompt() {
+  if (rigUI.testing) { rigMsg('Test pose shown. If something stretches oddly, go Back to joints and move the nearest marker.'); return; }
+  const k = rigOrder()[rigUI.sel];
+  const side = k.endsWith('L') ? " (the character's left: your right in the front view)" : k.endsWith('R') ? " (the character's right: your left in the front view)" : '';
+  rigMsg(`Click the ${RIG_LABEL[k].toLowerCase()}${side}. Drag any marker to adjust it; use the side view to set depth.`);
+}
+function renderRigChips() {
+  const box = $('rigJoints'); box.textContent = '';
+  rigOrder().forEach((k, i) => {
+    const b = document.createElement('button'); b.className = 'chip'; b.textContent = RIG_LABEL[k] + ($('rigMirror').checked && partner(k) ? ' (+ mirror)' : '');
+    b.setAttribute('aria-pressed', i === rigUI.sel); b.onclick = () => { rigUI.sel = i; renderRigChips(); drawRig(); rigPrompt(); };
+    box.append(b);
+  });
+}
+function rigViews() {
+  const c = $('rigGL'), r = c.getBoundingClientRect(), dpr = rigUI.gl.getPixelRatio(), W = r.width, Hh = r.height;
+  const b = rigUI.box, H = Math.max(0.2, b.max.y - b.min.y), half = H * 0.6, cy = (b.min.y + b.max.y) / 2, D = H * 10;
+  const vw = W / 2, asp = vw / Hh;
+  const setCam = (cam, pos, target) => {
+    Object.assign(cam, { left: -half * asp, right: half * asp, top: half, bottom: -half, near: 0.001, far: D * 3 });
+    cam.position.copy(pos); cam.lookAt(target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  };
+  setCam(rigUI.front, new THREE.Vector3(0, cy, D), new THREE.Vector3(0, cy, 0));
+  setCam(rigUI.side, new THREE.Vector3(-D, cy, 0), new THREE.Vector3(0, cy, 0));     // character faces to the right
+  return { W, H: Hh, vw, dpr, views: [{ cam: rigUI.front, x: 0, plane: 'xy' }, { cam: rigUI.side, x: vw, plane: 'zy' }] };
+}
+function drawRig() {
+  if (!rigUI || !rigUI.box) return;
+  const c = $('rigGL'), ui = $('rigUI'), V = rigViews();
+  rigUI.gl.setSize(V.W, V.H, false); rigUI.gl.setScissorTest(true);
+  V.views.forEach(v => { rigUI.gl.setViewport(v.x, 0, V.vw, V.H); rigUI.gl.setScissor(v.x, 0, V.vw, V.H); rigUI.gl.render(rigUI.sc, v.cam); });
+  rigUI.gl.setScissorTest(false);
+  ui.width = Math.round(V.W * V.dpr); ui.height = Math.round(V.H * V.dpr);
+  const x = ui.getContext('2d'), k = V.dpr; x.clearRect(0, 0, ui.width, ui.height);
+  x.strokeStyle = 'rgba(255,255,255,.15)'; x.beginPath(); x.moveTo(V.vw * k, 0); x.lineTo(V.vw * k, ui.height); x.stroke();
+  if (rigUI.testing) return;
+  const order = rigOrder(), cur = order[rigUI.sel];
+  const BONES = [['chin', 'shoulderL'], ['chin', 'shoulderR'], ['shoulderL', 'shoulderR'], ['shoulderL', 'elbowL'], ['elbowL', 'wristL'], ['shoulderR', 'elbowR'], ['elbowR', 'wristR'],
+                 ['shoulderL', 'hipL'], ['shoulderR', 'hipR'], ['hipL', 'hipR'], ['hipL', 'kneeL'], ['kneeL', 'ankleL'], ['hipR', 'kneeR'], ['kneeR', 'ankleR']];
+  V.views.forEach(v => {
+    const S = key => { const p = new THREE.Vector3().fromArray(rigUI.joints[key]).project(v.cam); return [(v.x + (p.x + 1) / 2 * V.vw) * k, (1 - p.y) / 2 * V.H * k]; };
+    x.lineWidth = 2 * k; x.strokeStyle = 'rgba(242,177,52,.7)';
+    BONES.forEach(([a, b]) => { const A = S(a), B = S(b); x.beginPath(); x.moveTo(...A); x.lineTo(...B); x.stroke(); });
+    RIG_JOINTS.forEach(key => {
+      const [px, py] = S(key), isCur = key === cur || ($('rigMirror').checked && partner(key) === cur);
+      x.fillStyle = key.endsWith('L') ? '#f2b134' : key.endsWith('R') ? '#6fb3ff' : '#ffffff';
+      x.beginPath(); x.arc(px, py, (isCur ? 7 : 5) * k, 0, Math.PI * 2); x.fill();
+      if (isCur) { x.strokeStyle = '#fff'; x.lineWidth = 2 * k; x.beginPath(); x.arc(px, py, 11 * k, 0, Math.PI * 2); x.stroke(); }
+    });
+  });
+}
+function bindRigPointer() {
+  const ui = $('rigUI'); let drag = null;
+  const hit = e => {
+    const r = ui.getBoundingClientRect(), V = rigViews(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const v = V.views[mx < V.vw ? 0 : 1];
+    const ndc = new THREE.Vector3(((mx - v.x) / V.vw) * 2 - 1, -(my / V.H) * 2 + 1, 0), w = ndc.clone().unproject(v.cam);
+    let near = null, best = 12;
+    RIG_JOINTS.forEach(key => { const p = new THREE.Vector3().fromArray(rigUI.joints[key]).project(v.cam); const d = Math.hypot((p.x - ndc.x) * V.vw / 2, (p.y - ndc.y) * V.H / 2); if (d < best) { best = d; near = key; } });
+    return { v, w, near };
+  };
+  const setJoint = (key, v, w) => {
+    const j = rigUI.joints[key];
+    if (v.plane === 'xy') { j[0] = w.x; j[1] = w.y; } else { j[2] = w.z; j[1] = w.y; }
+    const p = partner(key);
+    if ($('rigMirror').checked && p) { const q = rigUI.joints[p], cx = rigUI.joints.chin[0]; q[0] = 2 * cx - j[0]; q[1] = j[1]; q[2] = j[2]; }
+  };
+  ui.addEventListener('pointerdown', e => {
+    if (rigUI.testing) return;
+    const h = hit(e); ui.setPointerCapture(e.pointerId);
+    if (h.near && (!$('rigMirror').checked || !h.near.endsWith('R'))) { drag = h.near; rigUI.sel = Math.max(0, rigOrder().indexOf(drag)); }
+    else if (h.near && $('rigMirror').checked) { drag = partner(h.near); rigUI.sel = rigOrder().indexOf(drag); }
+    else {   // click on empty space: place the current joint there, then move on
+      const key = rigOrder()[rigUI.sel]; setJoint(key, h.v, h.w);
+      rigUI.sel = Math.min(rigOrder().length - 1, rigUI.sel + 1); drag = null;
+    }
+    renderRigChips(); drawRig(); rigPrompt();
+  });
+  ui.addEventListener('pointermove', e => {
+    if (!drag || rigUI.testing) return;
+    const h = hit(e);
+    if ($('rigMirror').checked && drag.endsWith('R')) { /* mirrored side follows its partner */ }
+    else setJoint(drag, h.v, h.w);
+    drawRig();
+  });
+  const end = () => { drag = null; };
+  ui.addEventListener('pointerup', end); ui.addEventListener('pointercancel', end);
+}
+async function testRig(kind) {
+  rigUI.testing = true; $('rigBack').hidden = false; rigPrompt();
+  const ch = chars[rigUI.id];
+  if (rigUI.holder) { rigUI.sc.remove(rigUI.holder); disposeTree(rigUI.holder); }
+  const wrapper = wrapModel(await parseGlb(ch.buf), rigUI.turn);
+  buildRig(wrapper, { joints: rigUI.joints, height: rigUI.height });
+  const root = new THREE.Group(), lift = new THREE.Group(); root.add(lift); lift.add(wrapper); rigUI.sc.add(root); rigUI.holder = root;
+  const tmp = { root, lift, J: rigFromModel(wrapper).J, skinned: true };
+  captureRest(tmp); applyLandmarks(tmp, samplePose(kind), false);
+  drawRig();
+}
+async function backToJoints() { rigUI.testing = false; $('rigBack').hidden = true; await showRigModel(null); drawRig(); rigPrompt(); }
+$('rigClose').onclick = () => { $('rig').hidden = true; };
+$('rigMirror').onchange = () => { rigUI.sel = Math.min(rigUI.sel, rigOrder().length - 1); renderRigChips(); drawRig(); rigPrompt(); };
+async function turnRig(d) { rigUI.turn = (rigUI.turn + d + 360) % 360; rigUI.testing = false; $('rigBack').hidden = true; await showRigModel('guess'); rigUI.sel = 0; renderRigChips(); drawRig(); rigPrompt(); }
+$('rigTurn').onclick = () => turnRig(-90);
+$('rigTurnL').onclick = () => turnRig(90);
+$('rigReset').onclick = async () => { rigUI.testing = false; $('rigBack').hidden = true; await showRigModel('guess'); rigUI.sel = 0; renderRigChips(); drawRig(); rigPrompt(); };
+$('rigTestUp').onclick = () => testRig('up');
+$('rigTestSit').onclick = () => testRig('sit');
+$('rigBack').onclick = backToJoints;
+$('rigUse').onclick = async () => {
+  const ch = chars[rigUI.id];
+  ch.turn = rigUI.turn; ch.rig = { joints: JSON.parse(JSON.stringify(rigUI.joints)), height: rigUI.height };
+  // swap every placed copy of this model for the rigged version, keeping spot, facing, size and name
+  for (const c of cast.filter(c => c.charId === rigUI.id)) {
+    const st = { pos: c.root.position.clone(), yaw: c.root.rotation.y, s: c.root.scale.x, id: c.id, name: c.name };
+    removeMannequin(c);
+    await addCharacter(rigUI.id, st.pos, st.yaw, { id: st.id, name: st.name, scale: st.s });
+  }
+  $('rig').hidden = true; markDirty(true);
+  note(`${ch.name} now has bones. Use Pose from photo on it.`, 4000);
+};
+$('mqRig').onclick = () => { if (castSel && castSel.charId) openRig(castSel); };
 
 // ---------- capture (frames live in memory until saved) ----------
 let shots = [], dirty = false, setGlb = null, setLabel = 'Sample diner';
@@ -2359,7 +2688,7 @@ $('save').onclick = async () => {
     move: { start: move.start, end: move.end, len: move.len },
     subjects: subjects.filter(s => !s.mq).map(s => ({ name: s.name, node: s.obj.name })),
     cast: cast.map(c => ({ ...castState(c), name: c.name, color: c.color, charId: c.charId })),
-    characters: Object.fromEntries(Object.entries(chars).filter(([id]) => cast.some(c => c.charId === id)).map(([id, c]) => [id, { name: c.name, glb: bufToB64(c.buf) }])),
+    characters: Object.fromEntries(Object.entries(chars).filter(([id]) => cast.some(c => c.charId === id)).map(([id, c]) => [id, { name: c.name, glb: bufToB64(c.buf), turn: c.turn || 0, rig: c.rig || null }])),
     shots: shots.map(({ url, title, label, note, x, y, z, lens, fstop, yaw, pitch, cast }) => ({ url, title: title || '', label, note, x, y, z, lens, fstop, yaw, pitch, cast: cast || [] }))
   };
   const blob = new Blob([JSON.stringify(project)], { type: 'application/json' });
@@ -2389,9 +2718,9 @@ function openProject(file) {
         renderSubs(); buildFootprints();
       }
       if (Array.isArray(p.cast)) (async () => {
-        for (const [id, ch] of Object.entries(p.characters || {})) { try { await registerCharacter(b64ToBuf(ch.glb), ch.name, id); } catch (e) {} }
+        for (const [id, ch] of Object.entries(p.characters || {})) { try { await registerCharacter(b64ToBuf(ch.glb), ch.name, id, { turn: ch.turn, rig: ch.rig }); } catch (e) {} }
         for (const c of p.cast) {
-          const pos = new THREE.Vector3(c.x, c.y, c.z), opts = { id: c.id, name: c.name, color: c.color };
+          const pos = new THREE.Vector3(c.x, c.y, c.z), opts = { id: c.id, name: c.name, color: c.color, scale: c.s || 1 };
           const mq = c.charId && chars[c.charId] ? await addCharacter(c.charId, pos, c.yaw || 0, opts) : addMannequin(pos, c.yaw || 0, opts);
           setPose(mq, c.pose);
         }
